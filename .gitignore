@@ -1,0 +1,5 @@
+.DS_Store
+*.o
+*.dSYM/
+test_allocator
+my_malloc
