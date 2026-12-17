@@ -5,23 +5,23 @@
 
 // Metadata
 
-typedef struct header {
+typedef struct block_header {
     size_t size;
     int allocated;
-    struct header *next;
-} header;
+    struct block_header *next;
+} block_header;
 
 // Program break pointer
 
-static void* start_pointer = NULL;
+static void* heap_start = NULL;
 
-// Coleasing
+// Coalescing
 
-static void colease () {
-    header* curr = start_pointer;
+static void coalesce () {
+    block_header* curr = heap_start;
     while (curr != NULL && curr->next != NULL) {
         if (curr->allocated == 0 && (curr->next)->allocated == 0) {
-            curr->size += sizeof(header) + (curr->next)->size;
+            curr->size += sizeof(block_header) + (curr->next)->size;
             curr->next = (curr->next)->next;
         } // to check if the enxt block is also free we do not update curr
         else{
@@ -34,48 +34,48 @@ static void colease () {
 
 void* alloc (size_t size) {
     if (size == 0) return NULL;
-    
-    if (start_pointer == NULL) {
-        start_pointer = sbrk(0);
+
+    if (heap_start == NULL) {
+        heap_start = sbrk(0);
     }
-    
+
     // checking if heap exists
-    
-    if (start_pointer == end_pointer()) {
-        void* alloc_start = sbrk(size + sizeof(header));
-        header H = {size, 1, NULL}; // NULL cause it's the last node
-        *(header*) alloc_start = H;
-        
-        return (void*)((char*)alloc_start + sizeof(header));
+
+    if (heap_start == sbrk(0)) {
+        void* alloc_start = sbrk(size + sizeof(block_header));
+        block_header hdr = {size, 1, NULL}; // NULL cause it's the last node
+        *(block_header*) alloc_start = hdr;
+
+        return (void*)((char*)alloc_start + sizeof(block_header));
     }
-    
+
     else {
-        // coleasing
-        
-        colease();
-        
+        // coalescing
+
+        coalesce();
+
         // checking is space in heap exists
-        
-        header* curr  = (header*) start_pointer;
-        header* last_node;
-        
+
+        block_header* curr  = (block_header*) heap_start;
+        block_header* last_node;
+
         while (curr != NULL) {
             if (curr->next == NULL) {
                 last_node = curr;
             }
-            
+
             if (curr->allocated == 0) {
                 if (curr->size > size) {
-                    if (curr->size - size > sizeof(header)){
-                        void* temperory_next = curr->next;
-                        curr->next = (header *)((char *)curr + sizeof(header) + size); // setting the new pointer location
-                        
-                        header H = {curr->size - sizeof(header) - size,0,temperory_next}; // making a new header to fill in the unused space.
-                        
-                        *(curr->next) = H;
+                    if (curr->size - size > sizeof(block_header)){
+                        void* old_next = curr->next;
+                        curr->next = (block_header *)((char *)curr + sizeof(block_header) + size); // setting the new pointer location
+
+                        block_header hdr = {curr->size - sizeof(block_header) - size,0,old_next}; // making a new header to fill in the unused space.
+
+                        *(curr->next) = hdr;
                         curr->size = size;
                     }
-                    
+
                     curr->allocated = 1;
                     return (void*)(curr + 1); // skipping the header to point it to actuall data
                     break;
@@ -87,63 +87,63 @@ void* alloc (size_t size) {
             }
             curr = curr->next;
         }
-        
+
         // if no space in heap can be used
-        void* alloc_start = sbrk(sizeof(header) + size);
-        header H = {size, 1, NULL};
-        *(header*) alloc_start = H;
-        last_node->next = (header*) alloc_start;
-        
-        return  (void*) ((char*)alloc_start + sizeof(header));
+        void* alloc_start = sbrk(sizeof(block_header) + size);
+        block_header hdr = {size, 1, NULL};
+        *(block_header*) alloc_start = hdr;
+        last_node->next = (block_header*) alloc_start;
+
+        return  (void*) ((char*)alloc_start + sizeof(block_header));
     }
 }
 
 // Freeing memory
 
-void free_alloc (void* location) {
-    if (location == NULL) {
+void free_alloc (void* ptr) {
+    if (ptr == NULL) {
         return;
     }
-    
-    header* H = (header*) location - 1;
-    H->allocated = 0;
+
+    block_header* hdr = (block_header*) ptr - 1;
+    hdr->allocated = 0;
 }
 
 // Reallocation
 
-void *re_alloc(void *location, size_t size) {
-    if (location == NULL) {
+void *re_alloc(void *ptr, size_t size) {
+    if (ptr == NULL) {
         return alloc(size);
     }
     if (size == 0) {
-        free_alloc(location);
+        free_alloc(ptr);
         return NULL;
     }
 
-    colease();
+    coalesce();
 
-    header *memory_header = (header *)location - 1;
+    block_header *hdr = (block_header *)ptr - 1;
 
-    // Case 1: Shrinking or same size
-    if (memory_header->size >= size) {
-        if (memory_header->size - size > sizeof(header)) {
-            header *temp_next = memory_header->next;
-            header *new_block = (header *)((char *)memory_header + sizeof(header) + size);
+    // Shrinking or same size
+    if (hdr->size >= size) {
+        if (hdr->size - size > sizeof(block_header)) {
+            block_header *temp_next = hdr->next;
+            block_header *new_block = (block_header *)((char *)hdr + sizeof(block_header) + size);
 
-            *new_block = (header){memory_header->size - size - sizeof(header), 0, temp_next};
-            memory_header->next = new_block;
-            memory_header->size = size;
+            *new_block = (block_header){hdr->size - size - sizeof(block_header), 0, temp_next};
+            hdr->next = new_block;
+            hdr->size = size;
         }
-        return location;
+        return ptr;
     }
 
-    // Case 2: Growing — let alloc() handle searching, splitting, or sbrk()
+    // let alloc() handle searching, splitting, or sbrk()
     void *new_ptr = alloc(size);
     if (new_ptr == NULL) {
         return NULL;
     }
 
-    memcpy(new_ptr, location, memory_header->size);
-    free_alloc(location);
+    memcpy(new_ptr, ptr, hdr->size);
+    free_alloc(ptr);
     return new_ptr;
 }
