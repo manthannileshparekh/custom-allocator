@@ -3,3 +3,4 @@
 *.dSYM/
 test_allocator
 my_malloc
+CMakeLists.txt
