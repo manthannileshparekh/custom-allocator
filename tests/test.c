@@ -239,6 +239,7 @@ static double run_benchmark(
 
     double t0 = now_ms();
 
+
     for (int iter = 0; iter < iters; iter++) {
         int i = rand() % SLOTS;
         if (slots[i] == NULL) {

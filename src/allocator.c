@@ -129,6 +129,7 @@ void* alloc (size_t size) {
             curr = curr->next;
         }
 
+
         // if no space in heap can be used
 
         void* alloc_start = sbrk(sizeof(block_header) + size);
